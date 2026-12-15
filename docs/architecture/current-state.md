@@ -11,7 +11,7 @@ flowchart TD
     VIEWS["src/views modules<br/>view callback modules"]
   end
   STATE -. reads and writes browser localStorage .-> STORAGE[(Browser localStorage)]
-  VIEWS -. expect globalThis.appView callbacks .-> GLOBAL["No registration found in current tree"]
+  VIEWS -. callback references .-> GLOBAL["No registration found in current tree"]
   SUPABASE["Supabase SDK declared in package.json"] -. no client/schema integration verified .-> NONE["No configured backend in current tree"]
 ```
 
