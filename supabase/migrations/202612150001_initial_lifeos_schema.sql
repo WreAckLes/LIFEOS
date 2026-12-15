@@ -191,9 +191,23 @@ alter table public.applications enable row level security;
 alter table public.connections enable row level security;
 alter table public.blocks enable row level security;
 
--- Profiles are readable to authenticated members for discovery; users edit only themselves.
-create policy "Authenticated users can read profiles" on public.profiles
-for select to authenticated using (true);
+-- Respect profile visibility while allowing a member to view their own profile.
+create policy "Users can read visible profiles" on public.profiles
+for select to authenticated using (
+  auth.uid() = id
+  or visibility = 'public'
+  or (
+    visibility = 'connections'
+    and exists (
+      select 1 from public.connections c
+      where c.status = 'accepted'
+        and (
+          (c.user_id = auth.uid() and c.connected_user_id = profiles.id)
+          or (c.connected_user_id = auth.uid() and c.user_id = profiles.id)
+        )
+    )
+  )
+);
 create policy "Users can insert their own profile" on public.profiles
 for insert to authenticated with check (auth.uid() = id);
 create policy "Users can update their own profile" on public.profiles
@@ -222,10 +236,11 @@ for select to authenticated
 using (auth.uid() = user_id or auth.uid() = connected_user_id);
 create policy "Users create connection requests" on public.connections
 for insert to authenticated with check (auth.uid() = user_id);
-create policy "Users update connection requests they participate in" on public.connections
+-- Only the recipient can accept/decline a request; the requester cannot change its status.
+create policy "Recipients respond to connection requests" on public.connections
 for update to authenticated
-using (auth.uid() = user_id or auth.uid() = connected_user_id)
-with check (auth.uid() = user_id or auth.uid() = connected_user_id);
+using (auth.uid() = connected_user_id)
+with check (auth.uid() = connected_user_id);
 create policy "Users delete their own connection requests" on public.connections
 for delete to authenticated using (auth.uid() = user_id);
 
