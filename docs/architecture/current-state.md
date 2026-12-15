@@ -4,15 +4,15 @@ This diagram describes the checked-in default-branch files, not a fully running 
 
 ```mermaid
 flowchart TD
-  HTML[index.html] -->|imports /src/main.js| MISSING[src/main.js is absent]
-  subgraph Files present but not wired by the missing entry point
-    DATA[src/data.js\nillustrative opportunities and quests]
-    STATE[src/state.js\nlocalStorage helpers and demo seed data]
-    VIEWS[src/views/*.js\nview callback modules]
+  HTML["index.html"] -->|imports /src/main.js| MISSING["src/main.js is absent"]
+  subgraph PRESENT["Files present but not wired by the missing entry point"]
+    DATA["src/data.js<br/>illustrative opportunities and quests"]
+    STATE["src/state.js<br/>localStorage helpers and demo seed data"]
+    VIEWS["src/views modules<br/>view callback modules"]
   end
   STATE -. reads and writes browser localStorage .-> STORAGE[(Browser localStorage)]
-  VIEWS -. expect globalThis.appView callbacks .-> GLOBAL[No registration found in current tree]
-  SUPABASE[Supabase SDK declared in package.json] -. no client/schema integration verified .-> NONE[No configured backend in current tree]
+  VIEWS -. expect globalThis.appView callbacks .-> GLOBAL["No registration found in current tree"]
+  SUPABASE["Supabase SDK declared in package.json"] -. no client/schema integration verified .-> NONE["No configured backend in current tree"]
 ```
 
 ## Observed boundaries
