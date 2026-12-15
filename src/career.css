@@ -1,0 +1,20 @@
+.section-head{display:flex;align-items:end;justify-content:space-between;margin:26px 0 12px}
+.section-head h1{margin-top:5px}
+.section-head p{margin-top:4px}
+.opportunity h2{margin-top:12px}
+.skills{margin:12px 0}
+.filters label,.card label{display:block;color:var(--mut);font-size:.82rem;margin:10px 0 4px}
+.result-count{margin:10px 4px}
+.source-link{display:inline-block;margin-top:12px;color:var(--b);font-size:.84rem;font-weight:700;text-decoration:none}
+.source-link:hover{text-decoration:underline}
+.status-label{display:flex;align-items:center;gap:8px;color:var(--mut);font-size:.82rem}
+.status-label select{width:auto;min-width:145px;margin:0}
+.task-form .row{align-items:stretch}
+.task-form .row input{margin:0}
+.task-list .item{gap:10px}
+.task-check{min-width:36px;width:36px;height:36px;padding:0}
+.task-check.is-done{background:var(--ok);color:var(--bg)}
+.task-done{text-decoration:line-through;color:var(--mut)}
+.remove-task{min-width:36px;width:36px;padding:0;color:var(--bad)}
+.err-toast{background:var(--bad)!important;color:#fff!important}
+@media(max-width:620px){.section-head{align-items:flex-start;flex-direction:column;gap:10px}.status-label{align-items:flex-start;flex-direction:column}.status-label select{width:100%}.task-form .row{align-items:stretch;flex-direction:column}}
