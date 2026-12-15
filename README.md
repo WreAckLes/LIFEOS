@@ -1,32 +1,32 @@
 # LIFEOS
 
-LIFEOS is a South African career, skills, employment and networking prototype for students, graduates and first-time earners. It brings together opportunity discovery, community circles, skill quests, roadmap planning, AI coach prompts, messaging and a lightweight money view in one app.
+LIFEOS is a South African career-launch prototype for students, graduates and first-time earners. The current vertical slice supports opportunity discovery, saved listings, application stages, skill matching, and personal next-step tasks.
 
 ## Stack
 - Vite + Vanilla JavaScript
-- Supabase Auth + Postgres
-- Local demo fallback (localStorage) when Supabase is not configured
+- Vite + vanilla JavaScript
+- Browser localStorage for the clearly labeled demo workspace
 
 ## Setup
 1. `npm install`
-2. Copy `.env.example` to `.env` and add your Supabase values.
-3. Run the SQL in `supabase/schema.sql` in the Supabase SQL editor.
-4. Run `supabase/seed.sql` in the same editor.
-5. `npm run dev`
+2. Run `npm run dev`.
+
+To load imported listings instead of the local samples, start the Django opportunity API from `service-health-dashboard` on port `8000`. Vite proxies `/api` requests to that service during development.
+
+Run the focused domain tests with `npm test` and create a production build with `npm run build`.
 
 ## Features
 | Area | Status |
 | --- | --- |
-| Opportunity discovery | Real in demo mode, simulated in production |
-| Profile, skills and experience | Real with Supabase persistence |
-| Sign-up / sign-in / reset / verification | Real with Supabase Auth |
-| Marketplace, AI coach, money sim | Demo / simulated |
-| Roadmap, circles, feed, messages | Demo / simulated |
-| Experience section on Me screen | Added |
+| Opportunity search and skill-match scoring | Functional with illustrative sample listings |
+| Save listings and track application stages | Functional in the local demo workspace |
+| Career plan and skill-gap tasks | Functional in the local demo workspace |
+| Live vacancies, employer submissions and external applications | Not connected |
+| Supabase authentication and cloud persistence | Planned; no Supabase schema or client is active yet |
 
 ## Remaining tasks
-- Add full real-time Supabase sync for all screens
-- Replace demo-only marketplace and coach flows with live rules or backend workflows
-- Expand RLS and policy coverage for secondary tables
-- Add stronger validation around application tracking and saved items
-- Add automated tests for build, schema and auth flows
+- Connect a documented, source-cited opportunity feed and expose its freshness.
+- Add Supabase migrations, authentication, and row-level security before enabling cloud persistence.
+- Add an end-to-end application workflow test and deploy a demo environment.
+
+All current opportunity records are sample data. LIFEOS does not submit applications or contact employers.

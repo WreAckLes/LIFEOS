@@ -15,11 +15,7 @@ export const DB = (() => {
 })();
 
 export const sv = () => {
-  try {
-    localStorage.setItem(KEY, JSON.stringify({ users: DB.users, rem: DB.rem, cur: DB.rem ? DB.cur : null, posts: DB.posts, stories: DB.stories, circ: DB.circ, mk: DB.mk }));
-  } catch (e) {
-    // no-op
-  }
+  localStorage.setItem(KEY, JSON.stringify({ users: DB.users, rem: DB.rem, cur: DB.rem ? DB.cur : null, posts: DB.posts, stories: DB.stories, circ: DB.circ, mk: DB.mk }));
 };
 
 export const nu = (o) => Object.assign({
@@ -46,11 +42,16 @@ export const nu = (o) => Object.assign({
   ver: 0,
   mode: 0,
   hl: '',
+  careerTasks: [],
 }, o);
 
 export const U = () => {
   const u = DB.users[DB.cur];
   if (u) {
+    u.skills = Array.isArray(u.skills) ? u.skills : [];
+    u.saved = Array.isArray(u.saved) ? u.saved : [];
+    u.trk = u.trk && typeof u.trk === 'object' ? u.trk : {};
+    u.careerTasks = Array.isArray(u.careerTasks) ? u.careerTasks : [];
     u.goals = u.goals || [];
     u.notif = u.notif || [];
     u.np = u.np || {};
