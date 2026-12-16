@@ -100,6 +100,14 @@ export const profileApi = {
   },
 };
 
+export const skillApi = {
+  async list() {
+    const { data, error } = await requireSupabase().from('skills').select('id, name, category').order('name');
+    if (error) throw error;
+    return data || [];
+  },
+};
+
 export const opportunityApi = {
   async list({ search = '', type = 'All types', limit = 50 } = {}) {
     let query = requireSupabase()
@@ -175,10 +183,11 @@ export const applicationApi = {
 
   async upsert({ opportunityId, status = 'Interested', notes = '' }) {
     if (notes.length > 2000) throw new Error('Application notes must be 2,000 characters or fewer.');
+    const userId = await currentUserId();
     const { data, error } = await requireSupabase()
       .from('applications')
       .upsert(
-        { opportunity_id: opportunityId, status, notes },
+        { user_id: userId, opportunity_id: opportunityId, status, notes },
         { onConflict: 'user_id,opportunity_id' },
       )
       .select('*')
