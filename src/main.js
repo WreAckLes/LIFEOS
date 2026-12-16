@@ -65,7 +65,7 @@ function opportunityCard(item) {
     <h2>${esc(item.title)}</h2><p class="mut">${esc(item.organisation || 'Organisation not specified')} · ${esc(item.location || 'Location not specified')} · ${esc(item.workMode || 'Work mode not specified')}</p>
     <p>${esc(item.description || '')}</p>
     <div class="row wr skills">${skillNames.map((name) => `<span class="tag">${esc(name)}</span>`).join('')}</div>
-    <button class="${isSaved ? '' : 'pri'}" data-action="save" data-id="${item.id}">${isSaved ? 'Remove saved' : 'Save opportunity'}</button>
+    <div class="row wr"><button class="${isSaved ? '' : 'pri'}" data-action="save" data-id="${item.id}">${isSaved ? 'Remove saved' : 'Save opportunity'}</button><button data-action="track" data-id="${item.id}">${applications.some((app) => app.opportunityId === item.id) ? 'Application tracked' : 'Track application'}</button></div>
   </article>`;
 }
 function overview() {
@@ -149,6 +149,13 @@ root.addEventListener('click', async (event) => {
   const { action, id } = button.dataset;
   try {
     if (action === 'signout') { await authApi.signOut(); session = null; profile = null; notice = 'You have signed out.'; render(); }
+    if (action === 'track') {
+      if (!applications.some((app) => app.opportunityId === Number(id))) {
+        await applicationApi.upsert({ opportunityId: Number(id), status: 'Interested' });
+        await refreshData();
+        toast('Opportunity added to your application tracker.');
+      } else { toast('This opportunity is already in your tracker.'); }
+    }
     if (action === 'save') {
       const itemId = Number(id);
       if (saved.some((row) => row.id === itemId)) await savedOpportunityApi.remove(itemId);
