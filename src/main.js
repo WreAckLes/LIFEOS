@@ -190,7 +190,7 @@ root.addEventListener('submit', async (event) => {
         else { notice = 'Account created. Check your email to confirm your address, then sign in.'; authMode = 'signin'; render(); }
       }
     } catch (error) { displayError(error); }
-    finally { busy = false; }
+    finally { busy = false; render(); }
   }
   if (event.target.id === 'profile-form') {
     event.preventDefault();
