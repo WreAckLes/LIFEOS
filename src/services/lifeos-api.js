@@ -79,9 +79,11 @@ export const authApi = {
 
 export const profileApi = {
   async getMine() {
+    const userId = await currentUserId();
     const { data, error } = await requireSupabase()
       .from('profiles')
       .select('*')
+      .eq('id', userId)
       .single();
     if (error) throw error;
     return data;
