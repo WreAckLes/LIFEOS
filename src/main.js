@@ -1,348 +1,209 @@
-import { OPP, POOL, ST, TYPES } from './data.js';
-import { DB, U, esc, initDemoData, lv, sv } from './state.js';
-import { filterOpportunities, matchScore, nextStepFor } from './career.js';
 import './styles.css';
 import './career.css';
+import { isSupabaseConfigured } from './lib/supabase.js';
+import { authApi, profileApi, opportunityApi, savedOpportunityApi, applicationApi, userSkillApi, skillApi } from './services/lifeos-api.js';
 
 const root = document.querySelector('#root');
-const pages = [
-  ['pulse', '◉', 'Overview'],
-  ['jobs', '⌕', 'Opportunities'],
-  ['applications', '▤', 'Applications'],
-  ['road', '⇢', 'My plan'],
-  ['me', '☺', 'Profile'],
-];
-let activePage = 'pulse';
-let searchQuery = '';
-let selectedType = 'All types';
-let opportunities = OPP.map((opportunity) => ({ ...opportunity, is_demo: true }));
-let feedNotice = 'Showing illustrative listings. Start the opportunity API to load imported records.';
+const esc = (value = '') => String(value ?? '').replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
+const statuses = ['Interested', 'Preparing', 'Applied', 'Interviewing', 'Offered', 'Rejected', 'Withdrawn'];
+const pages = [['overview', 'Overview'], ['opportunities', 'Opportunities'], ['saved', 'Saved'], ['applications', 'Applications'], ['profile', 'Profile']];
+let session = null;
+let profile = null;
+let opportunities = [];
+let saved = [];
+let applications = [];
+let skills = [];
+let mySkills = [];
+let activePage = 'overview';
+let authMode = 'signin';
+let busy = false;
+let notice = '';
+let isError = false;
 
-initDemoData();
-DB.cur = 'demo@lifeos.demo';
-DB.rem = true;
-const user = U();
-user.careerTasks = user.careerTasks || [];
-
-function showToast(message, isError = false) {
-  const toast = document.querySelector('#toast');
-  if (!toast) return;
-  toast.textContent = message;
-  toast.className = isError ? 's err-toast' : 's';
-  clearTimeout(showToast.timeout);
-  showToast.timeout = setTimeout(() => { toast.className = ''; }, 2600);
+function toast(message, error = false) {
+  notice = message;
+  isError = error;
+  render();
 }
-
-function persist(message = 'Saved on this device.') {
-  try {
-    sv();
-    showToast(message);
-  } catch (error) {
-    console.error('Could not persist LIFEOS data:', error);
-    showToast('Could not save. Check browser storage and try again.', true);
-  }
+function displayError(error) {
+  console.error(error);
+  toast(error?.message || 'Something went wrong. Please try again.', true);
 }
-
-function applicationStatus(id) {
-  return user.trk[String(id)] || 'Interested';
-}
-
-function isSaved(id) {
-  return user.saved.map(String).includes(String(id));
-}
-
-function opportunityCard(opportunity) {
-  const status = applicationStatus(opportunity.id);
-  const match = matchScore(user.skills, opportunity.s);
-  const saved = isSaved(opportunity.id);
+function authView() {
   return `
-    <article class="card opportunity">
-      <div class="row sp wr">
-        <span class="tag">${esc(opportunity.ty)}</span>
-        <span class="tag">${match}% skill match</span>
-      </div>
-      <h2>${esc(opportunity.t)}</h2>
-      <p class="mut">${esc(opportunity.o)} · ${esc(opportunity.lo)} · ${esc(opportunity.m)}</p>
-      <div class="row wr skills">${opportunity.s.map((skill) => `<span class="tag">${esc(skill)}</span>`).join('')}</div>
-      <p class="note">${esc(nextStepFor(status))}</p>
-      <div class="row sp wr">
-        <span class="mut">${opportunity.is_demo ? 'Illustrative sample listing' : `Source: ${esc(opportunity.source_name || 'Verified feed')}`}${opportunity.d === null || opportunity.d === undefined ? '' : ` · closes in ${Number(opportunity.d)} days`}</span>
-        <button class="${saved ? '' : 'pri'}" data-action="save" data-id="${esc(opportunity.id)}">${saved ? 'Saved' : 'Save opportunity'}</button>
-      </div>
-      ${!opportunity.is_demo && opportunity.source_url ? `<a class="source-link" href="${esc(opportunity.source_url)}" target="_blank" rel="noopener noreferrer">Check original listing ↗</a>` : ''}
-    </article>`;
+    <main class="page-content">
+      <section class="card hero">
+        <p class="mut">YOUR CAREER AND SKILLS ECOSYSTEM</p><h1>LIFEOS</h1>
+        <p>Sign in to access your real profile, opportunities and saved activity.</p>
+      </section>
+      <form class="card" id="auth-form">
+        <h2>${authMode === 'signin' ? 'Welcome back' : 'Create your LIFEOS account'}</h2>
+        ${authMode === 'signup' ? `
+          <label for="full-name">Full name</label><input id="full-name" name="fullName" maxlength="120" required autocomplete="name">
+          <label for="username">Username (optional)</label><input id="username" name="username" maxlength="20" pattern="[a-zA-Z0-9_]{3,20}" autocomplete="username">
+          <label for="account-type">Account type</label><select id="account-type" name="accountType"><option>Student</option><option>Graduate</option><option>Job seeker</option><option>Professional</option><option>Entrepreneur</option><option>Freelancer</option></select>
+          <label for="location">Location</label><input id="location" name="location" value="South Africa" maxlength="120">
+        ` : ''}
+        <label for="email">Email</label><input id="email" name="email" type="email" required autocomplete="email">
+        <label for="password">Password</label><input id="password" name="password" type="password" minlength="8" required autocomplete="${authMode === 'signin' ? 'current-password' : 'new-password'}">
+        <button class="pri" type="submit" ${busy ? 'disabled' : ''}>${busy ? 'Please wait…' : authMode === 'signin' ? 'Sign in' : 'Create account'}</button>
+        <p class="mut">${authMode === 'signin' ? 'New to LIFEOS?' : 'Already have an account?'} <button type="button" data-auth-toggle>${authMode === 'signin' ? 'Create an account' : 'Sign in'}</button></p>
+      </form>
+    </main>`;
 }
-
-function renderOverview() {
-  const savedCount = user.saved.length;
-  const tracked = Object.values(user.trk).filter((status) => status !== 'Interested').length;
-  const done = user.careerTasks.filter((task) => task.done).length;
-  const recommended = [...opportunities]
-    .sort((left, right) => matchScore(user.skills, right.s) - matchScore(user.skills, left.s))
-    .slice(0, 2);
-  const upcoming = user.careerTasks.filter((task) => !task.done).slice(0, 3);
-  return `
-    <section class="card hero">
-      <p class="mut">YOUR CAREER, ONE STEP AT A TIME</p>
-      <h1>Good to see you, ${esc(user.name.split(' ')[0])}.</h1>
-      <p>Discover an opportunity, make a plan, and keep track of your next step.</p>
-      <button class="pri" data-page="jobs">Explore opportunities</button>
-    </section>
-    <section class="grid stats" aria-label="Career progress">
-      <article class="card"><span class="mut">Saved</span><div class="big">${savedCount}</div><span class="mut">opportunities</span></article>
-      <article class="card"><span class="mut">In progress</span><div class="big">${tracked}</div><span class="mut">applications</span></article>
-      <article class="card"><span class="mut">Plan progress</span><div class="big">${done}/${user.careerTasks.length}</div><span class="mut">steps completed</span></article>
-      <article class="card"><span class="mut">Career level</span><div class="big">${lv(user)}</div><span class="mut">${Number(user.xp) || 0} learning points</span></article>
-    </section>
-    <section class="section-head"><div><h2>Picked for your skills</h2><p class="mut">Match scores are based on the skills in your profile.</p></div><button data-page="jobs">See all</button></section>
-    <p class="note">${esc(feedNotice)}</p>
-    ${recommended.map(opportunityCard).join('')}
-    <section class="section-head"><div><h2>Your next steps</h2><p class="mut">${done} of ${user.careerTasks.length} completed</p></div><button data-page="road">Open plan</button></section>
-    ${upcoming.length ? `<div class="card">${upcoming.map((task) => `<div class="item"><span class="tag">${esc(task.kind || 'Career')}</span><div><strong>${esc(task.title)}</strong><p class="mut">${esc(task.detail || 'A small step toward your goal.')}</p></div></div>`).join('')}</div>` : '<div class="card"><p class="mut">No open tasks. Add one to your plan when you find an opportunity.</p></div>'}`;
+function header() {
+  return `<header class="brand"><b>LIFEOS</b><span class="mut">${esc(profile?.location || 'South Africa')}</span><button data-action="signout">Sign out</button></header>`;
 }
-
-function renderJobs() {
-  const filtered = filterOpportunities(opportunities, { query: searchQuery, type: selectedType });
-  return `
-    <section class="section-head"><div><p class="mut">CAREER DISCOVERY</p><h1>Opportunities</h1><p class="mut">Search sample listings and save the ones you want to explore.</p></div></section>
-    <div class="card filters">
-      <label for="opportunity-search">Search by role, location, employer, or skill</label>
-      <input id="opportunity-search" type="search" value="${esc(searchQuery)}" placeholder="e.g. data, Pretoria, Python">
-      <label for="opportunity-type">Opportunity type</label>
-      <select id="opportunity-type">${['All types', ...TYPES].map((type) => `<option value="${esc(type)}" ${selectedType === type ? 'selected' : ''}>${esc(type)}</option>`).join('')}</select>
-      <p class="note">${esc(feedNotice)} Always confirm details with the source before applying.</p>
-    </div>
-    <p class="mut result-count" aria-live="polite">${filtered.length} sample listing${filtered.length === 1 ? '' : 's'}</p>
-    ${filtered.length ? filtered.map(opportunityCard).join('') : '<div class="card"><p>No listings match. Try a broader search.</p></div>'}`;
+function nav() {
+  return `<nav class="bar" aria-label="Main navigation">${pages.map(([id, label]) => `<button data-page="${id}" class="${activePage === id ? 'on' : ''}">${label}</button>`).join('')}</nav>`;
 }
-
-function renderApplications() {
-  const tracked = opportunities.filter((opportunity) => isSaved(opportunity.id) || user.trk[String(opportunity.id)]);
-  if (!tracked.length) {
-    return `<section class="section-head"><div><p class="mut">YOUR CAREER PIPELINE</p><h1>Applications</h1></div></section>
-      <div class="card"><h2>Start with one opportunity</h2><p class="mut">Save a listing to track its status and your next action here.</p><button class="pri" data-page="jobs">Browse listings</button></div>`;
-  }
-  return `<section class="section-head"><div><p class="mut">YOUR CAREER PIPELINE</p><h1>Applications</h1><p class="mut">Keep the next action visible at every stage.</p></div></section>
-    ${tracked.map((opportunity) => {
-      const status = applicationStatus(opportunity.id);
-      return `<article class="card">
-        <div class="row sp wr"><div><h2>${esc(opportunity.t)}</h2><p class="mut">${esc(opportunity.o)} · ${esc(opportunity.lo)}</p></div>
-          <label class="status-label">Stage
-            <select data-status-for="${esc(opportunity.id)}">${ST.map((item) => `<option ${item === status ? 'selected' : ''} value="${esc(item)}">${esc(item)}</option>`).join('')}</select>
-          </label>
-        </div>
-        <p class="note"><strong>Suggested next step:</strong> ${esc(nextStepFor(status))}</p>
-        <div class="row wr">
-          <button data-action="make-task" data-id="${esc(opportunity.id)}">Add next step to plan</button>
-          <button data-action="remove-save" data-id="${esc(opportunity.id)}">Remove from saved</button>
-        </div>
-      </article>`;
-    }).join('')}`;
+function opportunityCard(item) {
+  const skillNames = (item.skills || []).map((skill) => skill.name);
+  const isSaved = saved.some((row) => row.id === item.id);
+  return `<article class="card opportunity">
+    <div class="row sp wr"><span class="tag">${esc(item.type)}</span><span class="tag">${item.isDemo ? 'Demo listing' : 'Published listing'}</span></div>
+    <h2>${esc(item.title)}</h2><p class="mut">${esc(item.organisation || 'Organisation not specified')} · ${esc(item.location || 'Location not specified')} · ${esc(item.workMode || 'Work mode not specified')}</p>
+    <p>${esc(item.description || '')}</p>
+    <div class="row wr skills">${skillNames.map((name) => `<span class="tag">${esc(name)}</span>`).join('')}</div>
+    <button class="${isSaved ? '' : 'pri'}" data-action="save" data-id="${item.id}">${isSaved ? 'Remove saved' : 'Save opportunity'}</button>
+  </article>`;
 }
-
-function renderPlan() {
-  const topOpportunity = [...opportunities].sort((a, b) => matchScore(user.skills, b.s) - matchScore(user.skills, a.s))[0];
-  if (!topOpportunity) return '<div class="card"><p class="mut">No opportunity skills are available yet. Load the feed to build a skill plan.</p></div>';
-  const missingSkills = topOpportunity.s.filter((skill) => !user.skills.includes(skill));
-  return `<section class="section-head"><div><p class="mut">TURN INTENT INTO ACTION</p><h1>My plan</h1><p class="mut">Small, concrete tasks make progress easier to sustain.</p></div></section>
-    <form class="card task-form" id="task-form"><label for="task-title">Add a career task</label><div class="row"><input id="task-title" name="title" maxlength="120" required placeholder="e.g. Ask someone to review my CV"><button class="pri" type="submit">Add task</button></div></form>
-    <div class="card task-list">${user.careerTasks.length ? user.careerTasks.map((task) => `<div class="item task-row"><button class="task-check ${task.done ? 'is-done' : ''}" aria-label="${task.done ? 'Reopen' : 'Complete'} ${esc(task.title)}" data-action="toggle-task" data-id="${esc(task.id)}">${task.done ? '✓' : '○'}</button><div><strong class="${task.done ? 'task-done' : ''}">${esc(task.title)}</strong><p class="mut">${esc(task.detail || task.kind || 'Career task')}</p></div><button class="remove-task" aria-label="Remove ${esc(task.title)}" data-action="delete-task" data-id="${esc(task.id)}">×</button></div>`).join('') : '<p class="mut">Your plan is clear. Add one next action above.</p>'}</div>
-    <section class="card"><p class="mut">SKILL GAP TO EXPLORE</p><h2>${esc(topOpportunity.t)}</h2><p class="mut">Based on your profile, these listed skills are not yet selected:</p>
-      ${missingSkills.length ? `<div class="row wr">${missingSkills.map((skill) => `<button class="chip" data-action="add-skill-task" data-skill="${esc(skill)}">＋ ${esc(skill)}</button>`).join('')}</div>` : '<p class="tag ok">Your profile matches all listed skills for this sample role.</p>'}
-      <p class="note">This is a simple skills overlap, not a hiring prediction or guarantee.</p>
+function overview() {
+  return `<section class="card hero"><p class="mut">YOUR CAREER, ONE STEP AT A TIME</p><h1>Welcome, ${esc((profile?.full_name || 'there').split(' ')[0])}.</h1><p>Discover opportunities and keep your career activity together.</p><button class="pri" data-page="opportunities">Explore opportunities</button></section>
+    <section class="grid stats">
+      <article class="card"><span class="mut">Live listings</span><div class="big">${opportunities.length}</div></article>
+      <article class="card"><span class="mut">Saved</span><div class="big">${saved.length}</div></article>
+      <article class="card"><span class="mut">Applications</span><div class="big">${applications.length}</div></article>
+      <article class="card"><span class="mut">Skills</span><div class="big">${mySkills.length}</div></article>
+    </section><p class="note">Your account data is loaded from Supabase. Listings are limited to active and published opportunities.</p>
+    ${opportunities.slice(0, 3).map(opportunityCard).join('')}`;
+}
+function savedView() {
+  return `<section class="section-head"><h1>Saved opportunities</h1></section>
+    ${saved.length ? saved.map(opportunityCard).join('') : '<div class="card"><p class="mut">You have not saved any opportunities yet.</p></div>'}`;
+}
+function applicationsView() {
+  return `<section class="section-head"><h1>Applications</h1><p class="mut">Track your progress against opportunities.</p></section>
+    ${applications.length ? applications.map((app) => `<article class="card"><h2>${esc(app.opportunity?.title || 'Opportunity')}</h2><p class="mut">${esc(app.opportunity?.organisation || '')}</p><label>Status</label><select data-status-for="${esc(app.id)}">${statuses.map((status) => `<option value="${status}" ${app.status === status ? 'selected' : ''}>${status}</option>`).join('')}</select></article>`).join('') : '<div class="card"><p class="mut">No applications tracked yet. Save an opportunity, then start tracking it here.</p></div>'}`;
+}
+function profileView() {
+  const selected = new Set(mySkills.map((row) => row.skillId));
+  return `<section class="section-head"><h1>Your profile</h1><p class="mut">These details are stored in your Supabase profile.</p></section>
+    <form class="card" id="profile-form">
+      <label for="profile-name">Full name</label><input id="profile-name" name="full_name" maxlength="120" value="${esc(profile?.full_name || '')}" required>
+      <label for="profile-location">Location</label><input id="profile-location" name="location" maxlength="120" value="${esc(profile?.location || '')}">
+      <label for="profile-headline">Headline</label><input id="profile-headline" name="headline" maxlength="160" value="${esc(profile?.headline || '')}">
+      <label for="profile-bio">About</label><textarea id="profile-bio" name="bio" maxlength="1000">${esc(profile?.bio || '')}</textarea>
+      <button class="pri" type="submit">Save profile</button>
+    </form>
+    <section class="card"><h2>My skills</h2><p class="mut">Select skills you can currently demonstrate.</p>
+      <div class="row wr skills">${skills.map((skill) => `<button type="button" class="chip ${selected.has(skill.id) ? 'on' : ''}" data-action="skill" data-id="${skill.id}" aria-pressed="${selected.has(skill.id)}">${esc(skill.name)}</button>`).join('')}</div>
+      <p class="note">Skills marked as verified or quest-earned are not removed when you change your self-selected skills.</p>
     </section>`;
 }
-
-function renderProfile() {
-  return `<section class="section-head"><div><p class="mut">YOUR STARTING POINT</p><h1>Profile & skills</h1><p class="mut">Choose skills you can demonstrate. Match scores update immediately.</p></div></section>
-    <section class="card"><label for="profile-name">Name</label><input id="profile-name" maxlength="80" value="${esc(user.name)}">
-      <label for="profile-location">Location</label><input id="profile-location" maxlength="80" value="${esc(user.loc)}">
-      <h2>Skills</h2><p class="mut">Select the skills you currently have.</p><div class="row wr">${POOL.map((skill) => `<button class="chip ${user.skills.includes(skill) ? 'on' : ''}" data-action="skill" data-skill="${esc(skill)}" aria-pressed="${user.skills.includes(skill)}">${esc(skill)}</button>`).join('')}</div>
-      <p class="note">Your demo profile is stored in this browser only. Do not enter sensitive personal information.</p>
-      <button data-action="save-profile" class="pri">Save profile</button>
-    </section>
-    <section class="card"><h2>Prototype data</h2><p class="mut">Listings are labeled sample data. This version does not submit applications or contact employers.</p><button data-action="reset-demo">Reset demo data</button></section>`;
-}
-
-function contentForPage() {
-  if (activePage === 'jobs') return renderJobs();
-  if (activePage === 'applications') return renderApplications();
-  if (activePage === 'road') return renderPlan();
-  if (activePage === 'me') return renderProfile();
-  return renderOverview();
-}
-
-function navMarkup(className) {
-  return `<nav class="${className}" aria-label="Primary navigation">${pages.map(([id, icon, label]) => `<button class="${id === activePage ? 'on' : ''}" data-page="${id}" aria-current="${id === activePage ? 'page' : 'false'}"><i>${icon}</i><span>${label}</span></button>`).join('')}</nav>`;
-}
-
 function render() {
+  if (!root) return;
   root.className = 'app';
-  root.innerHTML = `${navMarkup('side')}<main id="main-content">
-    <header class="brand"><span class="tag">CAREER LAUNCH · DEMO</span><b>LIFEOS</b><span class="mut">${esc(user.loc)}</span></header>
-    ${navMarkup('bar')}
-    <div class="page-content">${contentForPage()}</div>
-  </main><div id="toast" role="status" aria-live="polite"></div>`;
+  if (!session) {
+    root.innerHTML = `<main id="main-content"><header class="brand"><b>LIFEOS</b></header>${authView()}</main><div id="toast" role="status">${esc(notice)}</div>`;
+  } else {
+    const body = activePage === 'opportunities' ? `<section class="section-head"><h1>Opportunities</h1><p class="mut">Published opportunities from your LIFEOS database.</p></section>${opportunities.length ? opportunities.map(opportunityCard).join('') : '<div class="card"><p class="mut">No published opportunities are available yet.</p></div>'}`
+      : activePage === 'saved' ? savedView()
+      : activePage === 'applications' ? applicationsView()
+      : activePage === 'profile' ? profileView() : overview();
+    root.innerHTML = `${header()}<main id="main-content">${nav()}<div class="page-content">${body}</div></main><div id="toast" role="status" class="${isError ? 'err-toast' : ''}">${esc(notice)}</div>`;
+  }
 }
-
-function mapOpportunity(record) {
-  const closesAt = record.closes_at ? Date.parse(record.closes_at) : NaN;
-  const daysUntilClose = Number.isFinite(closesAt)
-    ? Math.max(0, Math.ceil((closesAt - Date.now()) / 86400000))
-    : null;
-  return {
-    id: String(record.id),
-    t: record.title,
-    o: record.organization,
-    ty: record.type,
-    lo: record.location,
-    m: record.mode,
-    d: daysUntilClose,
-    s: Array.isArray(record.required_skills) ? record.required_skills : [],
-    source_name: record.source_name,
-    source_url: record.source_url,
-    closes_at: record.closes_at,
-    is_demo: record.is_demo === true,
-  };
+async function refreshData() {
+  const [nextProfile, nextOpportunities, nextSaved, nextApplications, nextSkills, nextMySkills] = await Promise.all([
+    profileApi.getMine(), opportunityApi.list(), savedOpportunityApi.listMine(), applicationApi.listMine(), skillApi.list(), userSkillApi.listMine(),
+  ]);
+  profile = nextProfile;
+  opportunities = nextOpportunities;
+  saved = nextSaved;
+  applications = nextApplications;
+  skills = nextSkills;
+  mySkills = nextMySkills;
+  render();
 }
-
-async function loadOpportunityFeed() {
-  const feedUrl = import.meta.env.VITE_OPPORTUNITY_API_URL
-    || (import.meta.env.DEV ? '/api/opportunities/' : '');
-  if (!feedUrl) {
-    feedNotice = 'Showing illustrative listings. Set VITE_OPPORTUNITY_API_URL to connect the live feed.';
+async function start() {
+  if (!isSupabaseConfigured) {
+    session = null;
+    notice = 'Supabase is not configured yet. Add the Project URL and publishable key to the GitHub Actions repository secrets before building the app.';
     render();
     return;
   }
   try {
-    const response = await fetch(feedUrl, { headers: { Accept: 'application/json' } });
-    if (!response.ok) throw new Error(`Opportunity feed returned ${response.status}`);
-    if (!response.headers.get('content-type')?.includes('application/json')) {
-      throw new Error('Opportunity API did not return JSON');
-    }
-    const data = await response.json();
-    if (!Array.isArray(data.results)) throw new Error('Opportunity feed response is missing results');
-    opportunities = data.results.map(mapOpportunity);
-    feedNotice = data.count
-      ? `Loaded ${data.count} record(s) from the monitored feed. Listings marked demo are illustrative.`
-      : 'The monitored feed is empty. Showing no listings until an import succeeds.';
-  } catch (error) {
-    console.info('Opportunity feed unavailable; keeping the local demo listings.', error);
-    opportunities = OPP.map((opportunity) => ({ ...opportunity, is_demo: true }));
-    feedNotice = 'Live feed unavailable; showing illustrative sample listings only.';
-  }
-  render();
+    session = await authApi.getSession();
+    if (session) await refreshData();
+    else render();
+  } catch (error) { displayError(error); }
 }
-
-function addTask(title, detail = 'A small step toward your career goal.', kind = 'Career') {
-  user.careerTasks.unshift({ id: crypto.randomUUID(), title, detail, kind, done: false, createdAt: new Date().toISOString() });
-}
-
-function onClick(event) {
-  const pageButton = event.target.closest('[data-page]');
-  if (pageButton) {
-    activePage = pageButton.dataset.page;
-    render();
-    return;
-  }
+root.addEventListener('click', async (event) => {
+  const toggle = event.target.closest('[data-auth-toggle]');
+  if (toggle) { authMode = authMode === 'signin' ? 'signup' : 'signin'; notice = ''; render(); return; }
+  const page = event.target.closest('[data-page]');
+  if (page) { activePage = page.dataset.page; render(); return; }
   const button = event.target.closest('[data-action]');
   if (!button) return;
-  const { action, id, skill } = button.dataset;
-
-  if (action === 'save') {
-    if (isSaved(id)) {
-      user.saved = user.saved.filter((savedId) => String(savedId) !== String(id));
-    } else {
-      user.saved.push(String(id));
-      user.trk[String(id)] = user.trk[String(id)] || 'Interested';
+  const { action, id } = button.dataset;
+  try {
+    if (action === 'signout') { await authApi.signOut(); session = null; profile = null; notice = 'You have signed out.'; render(); }
+    if (action === 'save') {
+      const itemId = Number(id);
+      if (saved.some((row) => row.id === itemId)) await savedOpportunityApi.remove(itemId);
+      else await savedOpportunityApi.save(itemId);
+      await refreshData();
+      toast('Saved opportunities updated.');
     }
-    render();
-    loadOpportunityFeed();
-    persist(isSaved(id) ? 'Opportunity saved.' : 'Opportunity removed from saved.');
-  } else if (action === 'remove-save') {
-    user.saved = user.saved.filter((savedId) => String(savedId) !== String(id));
-    render();
-    persist('Removed from saved opportunities.');
-  } else if (action === 'make-task') {
-    const opportunity = opportunities.find((item) => String(item.id) === String(id));
-    if (opportunity) {
-      addTask(`Next step: ${opportunity.t}`, nextStepFor(applicationStatus(id)), 'Application');
-      render();
-      persist('Next step added to your plan.');
+    if (action === 'skill') {
+      const skillId = Number(id);
+      if (mySkills.some((row) => row.skillId === skillId && row.source === 'self')) await userSkillApi.remove(skillId);
+      else if (!mySkills.some((row) => row.skillId === skillId)) await userSkillApi.add(skillId);
+      await refreshData();
+      toast('Your skills have been updated.');
     }
-  } else if (action === 'toggle-task') {
-    const task = user.careerTasks.find((item) => String(item.id) === String(id));
-    if (task) task.done = !task.done;
-    render();
-    persist(task?.done ? 'Task completed.' : 'Task reopened.');
-  } else if (action === 'delete-task') {
-    user.careerTasks = user.careerTasks.filter((task) => String(task.id) !== String(id));
-    render();
-    persist('Task removed.');
-  } else if (action === 'skill') {
-    user.skills = user.skills.includes(skill)
-      ? user.skills.filter((item) => item !== skill)
-      : [...user.skills, skill];
-    render();
-    persist('Skills updated.');
-  } else if (action === 'add-skill-task') {
-    addTask(`Explore ${skill}`, `Find a learning resource and add evidence of ${skill} to your profile.`, 'Skill development');
-    render();
-    persist('Skill-development task added.');
-  } else if (action === 'save-profile') {
-    const name = document.querySelector('#profile-name')?.value.trim();
-    const location = document.querySelector('#profile-location')?.value.trim();
-    if (!name || !location) {
-      showToast('Name and location are required.', true);
-      return;
-    }
-    user.name = name;
-    user.loc = location;
-    render();
-    persist('Profile updated.');
-  } else if (action === 'reset-demo') {
-    if (!window.confirm('Reset your local LIFEOS demo data? This cannot be undone.')) return;
-    localStorage.removeItem('lifeos-demo-v2');
-    window.location.reload();
+  } catch (error) { displayError(error); }
+});
+root.addEventListener('submit', async (event) => {
+  if (event.target.id === 'auth-form') {
+    event.preventDefault();
+    const form = new FormData(event.target);
+    busy = true; render();
+    try {
+      if (authMode === 'signin') {
+        const result = await authApi.signIn({ email: form.get('email'), password: form.get('password') });
+        session = result.session;
+        await refreshData();
+        toast('Signed in successfully.');
+      } else {
+        const result = await authApi.signUp({ email: form.get('email'), password: form.get('password'), fullName: form.get('fullName'), username: form.get('username'), accountType: form.get('accountType'), location: form.get('location') });
+        session = result.session;
+        if (session) { await refreshData(); toast('Your account is ready.'); }
+        else { notice = 'Account created. Check your email to confirm your address, then sign in.'; authMode = 'signin'; render(); }
+      }
+    } catch (error) { displayError(error); }
+    finally { busy = false; }
   }
-}
-
-root.addEventListener('click', onClick);
-root.addEventListener('input', (event) => {
-  if (event.target.id === 'opportunity-search') {
-    searchQuery = event.target.value;
-    const cursor = event.target.selectionStart;
-    render();
-    const input = document.querySelector('#opportunity-search');
-    input?.focus();
-    input?.setSelectionRange(cursor, cursor);
+  if (event.target.id === 'profile-form') {
+    event.preventDefault();
+    const form = new FormData(event.target);
+    try {
+      profile = await profileApi.updateMine({ full_name: form.get('full_name'), location: form.get('location'), headline: form.get('headline'), bio: form.get('bio') });
+      toast('Profile saved to Supabase.');
+    } catch (error) { displayError(error); }
   }
 });
-root.addEventListener('change', (event) => {
-  if (event.target.id === 'opportunity-type') {
-    selectedType = event.target.value;
-    render();
-  } else if (event.target.matches('[data-status-for]')) {
-    const id = event.target.dataset.statusFor;
-    user.trk[id] = event.target.value;
-    if (!isSaved(id)) user.saved.push(String(id));
-    render();
-    persist('Application stage updated.');
+root.addEventListener('change', async (event) => {
+  if (event.target.matches('[data-status-for]')) {
+    const app = applications.find((item) => String(item.id) === event.target.dataset.statusFor);
+    if (!app) return;
+    try {
+      await applicationApi.updateStatus(app.id, event.target.value);
+      applications = await applicationApi.listMine();
+      toast('Application status updated.');
+    } catch (error) { displayError(error); }
   }
 });
-root.addEventListener('submit', (event) => {
-  if (event.target.id !== 'task-form') return;
-  event.preventDefault();
-  const input = event.target.querySelector('[name="title"]');
-  const title = input.value.trim();
-  if (!title) {
-    showToast('Enter a task before adding it.', true);
-    return;
-  }
-  addTask(title);
-  render();
-  persist('Task added to your plan.');
-});
-
 render();
-loadOpportunityFeed();
+start();
