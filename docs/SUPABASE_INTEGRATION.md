@@ -2,12 +2,13 @@
 
 This branch adds a Supabase client and a schema-aligned data-access layer for the existing LIFEOS database.
 
-## Local setup
+## Configuration
 
-1. Copy `.env.example` to `.env.local`.
-2. Set `VITE_SUPABASE_URL` to the project URL.
-3. Set `VITE_SUPABASE_ANON_KEY` to the publishable key (or legacy anon key).
-4. Run `npm install`, then `npm run dev`.
+For local development, copy `.env.example` to `.env.local` and set `VITE_SUPABASE_URL` plus `VITE_SUPABASE_ANON_KEY` to the project URL and publishable key.
+
+For GitHub Actions builds, add repository Actions secrets with those exact names. On GitHub mobile: open the repository, choose Settings, then Secrets and variables → Actions → New repository secret. Add the project URL as `VITE_SUPABASE_URL` and the publishable key as `VITE_SUPABASE_ANON_KEY`. Never add a `service_role` or secret key.
+
+The application can be built with `npm run build`; the repository workflow runs tests and a build when triggered.
 
 Do not use a Supabase `service_role` key in browser code, environment variables prefixed with `VITE_`, GitHub, or a public deployment.
 
@@ -24,6 +25,8 @@ The data layer targets the existing schema, not the abandoned foundation migrati
 
 ## Current scope
 
-The API modules provide authentication, own-profile access, published opportunity reads, saved opportunities, application tracking, self-reported skills, education, and experience operations. Row Level Security remains the authorization boundary; the browser must never supply another user's ID.
+The career-launch screens now use Supabase authentication and load the signed-in user's profile, active/published opportunities, saved opportunities, application tracker, and skills. Profile edits, saving/removing opportunities, self-selected skill changes, application creation, and status changes write to Supabase. Education and experience API operations are available for the next UI phase.
 
-The existing demo UI has not yet been switched over to these APIs. Until that UI migration is completed, do not treat local demo data as persisted server data. No database migration is required for this integration.
+The previous forced demo account and local-storage career data have been removed from this career-launch entry point. Row Level Security remains the authorization boundary. No database migration is required for this integration.
+
+The UI has not yet migrated every LIFEOS ecosystem area (feed, communities, messages, marketplace, finance, and quests). Those remain separate phases and must not be presented as live database-backed features yet.
