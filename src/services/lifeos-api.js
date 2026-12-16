@@ -10,10 +10,13 @@ const OPPORTUNITY_SELECT = `
   )
 `;
 
-function unwrap(result) {
-  if (result.error) throw result.error;
-  return result.data;
+async function currentUserId() {
+  const { data, error } = await requireSupabase().auth.getUser();
+  if (error) throw error;
+  if (!data.user) throw new Error('Sign in is required for this action.');
+  return data.user.id;
 }
+
 
 function mapOpportunity(row) {
   return {
@@ -108,14 +111,17 @@ export const opportunityApi = {
       .limit(Math.min(Math.max(limit, 1), 100));
 
     if (type !== 'All types') query = query.eq('opp_type', type);
-    if (search.trim()) {
-      const term = search.trim().replace(/[,%()]/g, ' ');
-      query = query.or(`title.ilike.%${term}%,organisation_name.ilike.%${term}%,location.ilike.%${term}%`);
-    }
 
     const { data, error } = await query;
     if (error) throw error;
-    return (data || []).map(mapOpportunity);
+    const mapped = (data || []).map(mapOpportunity);
+    const term = search.trim().toLocaleLowerCase();
+    if (!term) return mapped;
+    return mapped.filter((item) =>
+      [item.title, item.organisation, item.location, item.description, ...item.skills.map((skill) => skill.name)]
+        .filter(Boolean)
+        .some((value) => value.toLocaleLowerCase().includes(term)),
+    );
   },
 };
 
@@ -133,9 +139,10 @@ export const savedOpportunityApi = {
   },
 
   async save(opportunityId) {
+    const userId = await currentUserId();
     const { error } = await requireSupabase()
       .from('saved_opportunities')
-      .upsert({ opportunity_id: opportunityId }, { onConflict: 'user_id,opportunity_id', ignoreDuplicates: true });
+      .upsert({ user_id: userId, opportunity_id: opportunityId }, { onConflict: 'user_id,opportunity_id', ignoreDuplicates: true });
     if (error) throw error;
   },
 
@@ -208,9 +215,10 @@ export const userSkillApi = {
   },
 
   async add(skillId) {
+    const userId = await currentUserId();
     const { error } = await requireSupabase()
       .from('user_skills')
-      .upsert({ skill_id: skillId, source: 'self' }, { onConflict: 'user_id,skill_id' });
+      .upsert({ user_id: userId, skill_id: skillId, source: 'self' }, { onConflict: 'user_id,skill_id' });
     if (error) throw error;
   },
 
@@ -231,7 +239,8 @@ export const educationApi = {
     return data || [];
   },
   async create(values) {
-    const { data, error } = await requireSupabase().from('education').insert(values).select('*').single();
+    const userId = await currentUserId();
+    const { data, error } = await requireSupabase().from('education').insert({ ...values, user_id: userId }).select('*').single();
     if (error) throw error;
     return data;
   },
@@ -253,7 +262,8 @@ export const experienceApi = {
     return data || [];
   },
   async create(values) {
-    const { data, error } = await requireSupabase().from('experience').insert(values).select('*').single();
+    const userId = await currentUserId();
+    const { data, error } = await requireSupabase().from('experience').insert({ ...values, user_id: userId }).select('*').single();
     if (error) throw error;
     return data;
   },
