@@ -55,7 +55,7 @@ export const QS = [
   { id: 6, n: 'Draw a one-page business plan', sk: 'Business planning', xp: 40 },
 ];
 
-export const ST = ['Interested', 'Preparing', 'Applied (demo)', 'Interviewing', 'Offered', 'Rejected', 'Withdrawn'];
+export const ST = ['Interested', 'Preparing', 'Applied', 'Interviewing', 'Offered', 'Rejected', 'Withdrawn'];
 export const MODES = ['Career coach', 'Interview practice', 'CV helper', 'Money coach'];
 export const RQ = {
   'Business analyst': 'Tell me about a time you solved a problem using data.',
