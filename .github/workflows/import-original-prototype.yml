@@ -38,11 +38,13 @@ jobs:
               raise SystemExit("Missing restore-input/lifeos-prototype-source.zip")
 
           staging = Path("/tmp/lifeos-import")
+          if staging.exists():
+              shutil.rmtree(staging)
           staging.mkdir(parents=True, exist_ok=True)
 
           with ZipFile(archive) as zf:
               for item in zf.infolist():
-                  name = item.filename.replace("\\\\", "/")
+                  name = item.filename.replace("\\", "/")
                   path = Path(name)
                   if path.is_absolute() or ".." in path.parts:
                       raise SystemExit(f"Unsafe archive path: {name}")
@@ -79,7 +81,7 @@ jobs:
                   dest.parent.mkdir(parents=True, exist_ok=True)
                   shutil.copy2(src, dest)
 
-          Path("restore-input").mkdir(exist_ok=True)
+          archive.unlink()
           print(f"Imported source from {root}; root files: {len(list(root.iterdir()))}")
           PY
 
