@@ -1,0 +1,105 @@
+name: Import original LIFEOS prototype
+
+on:
+  push:
+    branches:
+      - restore/original-prototype-baseline-2026-12-23
+    paths:
+      - restore-input/lifeos-prototype-source.zip
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: lifeos-original-prototype-import
+  cancel-in-progress: false
+
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out restoration branch
+        uses: actions/checkout@v4
+        with:
+          ref: restore/original-prototype-baseline-2026-12-23
+          fetch-depth: 0
+
+      - name: Safely extract and import prototype source
+        shell: bash
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile
+          import shutil
+
+          archive = Path("restore-input/lifeos-prototype-source.zip")
+          if not archive.is_file():
+              raise SystemExit("Missing restore-input/lifeos-prototype-source.zip")
+
+          staging = Path("/tmp/lifeos-import")
+          if staging.exists():
+              shutil.rmtree(staging)
+          staging.mkdir(parents=True, exist_ok=True)
+
+          with ZipFile(archive) as zf:
+              for item in zf.infolist():
+                  name = item.filename.replace("\\", "/")
+                  path = Path(name)
+                  if path.is_absolute() or ".." in path.parts:
+                      raise SystemExit(f"Unsafe archive path: {name}")
+                  if any(part in {".git", "node_modules", "dist"} for part in path.parts):
+                      continue
+                  if path.name == ".env" or path.name.startswith(".env."):
+                      if path.name != ".env.example":
+                          continue
+                  target = staging / path
+                  if item.is_dir():
+                      target.mkdir(parents=True, exist_ok=True)
+                      continue
+                  target.parent.mkdir(parents=True, exist_ok=True)
+                  with zf.open(item) as src, target.open("wb") as dst:
+                      shutil.copyfileobj(src, dst)
+
+          candidates = [p for p in staging.rglob("package.json")
+                        if (p.parent / "index.html").is_file()]
+          if len(candidates) != 1:
+              raise SystemExit(f"Expected one project root with package.json and index.html; found {len(candidates)}")
+          root = candidates[0].parent
+
+          excluded = {".git", "node_modules", "dist"}
+          for src in root.rglob("*"):
+              rel = src.relative_to(root)
+              if any(part in excluded for part in rel.parts):
+                  continue
+              if src.is_file() and src.name == ".env":
+                  continue
+              dest = Path.cwd() / rel
+              if src.is_dir():
+                  dest.mkdir(parents=True, exist_ok=True)
+              else:
+                  dest.parent.mkdir(parents=True, exist_ok=True)
+                  shutil.copy2(src, dest)
+
+          archive.unlink()
+          print(f"Imported source from {root}; root files: {len(list(root.iterdir()))}")
+          PY
+
+      - name: Install dependencies and verify
+        run: |
+          npm ci
+          npm test
+          npm run build
+
+      - name: Commit imported prototype
+        shell: bash
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "No source changes to commit."
+            exit 0
+          fi
+          git commit -m "restore: import original LIFEOS ecosystem prototype"
+          git push origin HEAD:restore/original-prototype-baseline-2026-12-23
